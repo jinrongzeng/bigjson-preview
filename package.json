@@ -1,7 +1,7 @@
 {
-  "name": "vue2-app",
+  "name": "bigjson-viewer",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,12 +9,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "ant-design-vue": "^1.7.8",
-    "vue": "^2.7.16",
-    "vue-json-pretty": "^1.8.3"
+    "ant-design-vue": "^4.x",
+    "vue": "^3.4.x",
+    "vue-json-pretty": "^2.x"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue2": "^2.3.1",
-    "vite": "^5.4.14"
+    "@vitejs/plugin-vue": "^5.x",
+    "vite": "^5.x"
   }
 }

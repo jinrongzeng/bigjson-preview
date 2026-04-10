@@ -1,180 +1,167 @@
-<script>
-import Vue from 'vue'
+<script setup>
+import { ref, onMounted } from 'vue'
 import VueJsonPretty from 'vue-json-pretty'
-import Antd from 'ant-design-vue'
 import 'vue-json-pretty/lib/styles.css'
-import 'ant-design-vue/dist/antd.css'
-
-Vue.use(Antd)
-Vue.component('vue-json-pretty', VueJsonPretty)
+import { message } from 'ant-design-vue'
 
 const MAX_LEN = 150
-// 直接存储原始数据按路径索引
 const ORIGINAL_DATA = new Map()
 
-export default {
-  name: 'App',
-  data() {
-    return {
-      jsonData: null,
-      rawJson: '',
-      usePretty: true,
-      deep: 3,
-      showLineNumbers: true,
-      showLength: true,
-      showIcon: true,
-      nodeStyle: 'font-size: 14px;',
-      modalVisible: false,
-      modalTitle: '',
-      modalContent: '',
-      modalSize: 0
+const jsonData = ref(null)
+const rawJson = ref('')
+const usePretty = ref(true)
+const deep = ref(3)
+const showLineNumbers = ref(true)
+const showLength = ref(true)
+const showIcon = ref(true)
+const nodeStyle = ref('font-size: 14px;')
+const modalVisible = ref(false)
+const modalTitle = ref('')
+const modalContent = ref('')
+const modalSize = ref(0)
+const jsonViewerRef = ref(null)
+
+// 深度克隆并截断字符串
+const cloneAndTruncate = (obj, path = 'root') => {
+  if (typeof obj === 'string' && obj.length > MAX_LEN) {
+    ORIGINAL_DATA.set(path, obj)
+    return obj.slice(0, MAX_LEN) + '...'
+  }
+  if (Array.isArray(obj)) {
+    return obj.map((item, i) => cloneAndTruncate(item, `${path}[${i}]`))
+  }
+  if (obj && typeof obj === 'object') {
+    const result = {}
+    for (const key in obj) {
+      result[key] = cloneAndTruncate(obj[key], `${path}.${key}`)
     }
-  },
-  created() {
-    this.generateLargeJson()
-  },
-  mounted() {
-    this.$nextTick(() => {
-      this.$nextTick(() => {
-        const container = this.$refs.jsonViewer?.$el
-        if (container) {
-          container.addEventListener('click', this.handleNativeClick)
-        }
-      })
-    })
-  },
-  methods: {
-    // 深度克隆并截断字符串
-    cloneAndTruncate(obj, path = 'root') {
-      if (typeof obj === 'string' && obj.length > MAX_LEN) {
-        ORIGINAL_DATA.set(path, obj)
-        return obj.slice(0, MAX_LEN) + '...'
-      }
-      if (Array.isArray(obj)) {
-        return obj.map((item, i) => this.cloneAndTruncate(item, `${path}[${i}]`))
-      }
-      if (obj && typeof obj === 'object') {
-        const result = {}
-        for (const key in obj) {
-          result[key] = this.cloneAndTruncate(obj[key], `${path}.${key}`)
-        }
-        return result
-      }
-      return obj
-    },
+    return result
+  }
+  return obj
+}
 
-    handleNativeClick(e) {
-      const target = e.target
+const handleContainerClick = (e) => {
+  const target = e.target
+  const tagName = target.tagName.toLowerCase()
 
-      // 点击字符串值
-      if (target.classList && target.classList.contains('vjs-value-string')) {
-        // 去掉末尾的 ... 和双引号
-        const pureText = target.textContent.replace(/"/g, '').replace(/\.\.\.$/, '')
+  // 只处理 span 或 label 元素
+  if (tagName !== 'span' && tagName !== 'label') return
 
-        // 遍历查找匹配的原始数据
-        for (const [path, original] of ORIGINAL_DATA) {
-          // 将原始数据也去掉引号后对比
-          const rawOriginal = original.replace(/"([^"]+)":/g, '$1:').replace(/"([^"]+)"/g, '$1')
-          if (rawOriginal.includes(pureText) || rawOriginal.startsWith(pureText)) {
-            this.modalTitle = `完整内容 (${(original.length / 1024).toFixed(2)} KB)`
-            this.modalContent = original
-            this.modalSize = original.length
-            this.modalVisible = true
-            return
-          }
-        }
-      }
-    },
+  // 获取显示的文本
+  const displayText = target.textContent || ''
+  // 去掉引号和末尾的 ...
+  const cleanDisplay = displayText.replace(/^"|"$/g, '').replace(/\.\.\.$/, '').trim()
 
-    generateLargeJson() {
-      // 生成随机坐标点
-      const generateCoords = (count, baseLng, baseLat) => {
-        return Array.from({ length: count }, () => [
-          baseLng + (Math.random() - 0.5) * 10,
-          baseLat + (Math.random() - 0.5) * 8
-        ])
-      }
+  if (!cleanDisplay || cleanDisplay.length < 2) return
 
-      // 创建大型 GeoJSON 矢量数据（序列化为 JSON 字符串）
-      const createGeoJsonString = (id, name) => JSON.stringify({
-        type: 'Feature',
-        properties: {
-          name,
-          label: {
-            coordinates: [113 + id, 23 + id * 0.1],
-            text: name,
-            fontSize: 14 + id
-          },
-          adcode: 440000 + id * 100,
-          parentAdcode: 440000
-        },
-        geometry: {
-          type: 'MultiPolygon',
-          coordinates: [
-            [generateCoords(8, 113 + id, 23 + id * 0.1)],
-            [generateCoords(6, 113 + id + 0.5, 23 + id * 0.1 - 0.3)],
-            [generateCoords(10, 113 + id - 0.3, 23 + id * 0.1 + 0.5)]
-          ]
-        }
-      })
+  // 在 ORIGINAL_DATA 中查找匹配的原始数据
+  for (const [path, original] of ORIGINAL_DATA) {
+    // 原始数据也去掉所有双引号后对比
+    const rawOriginal = original.replace(/"/g, '')
+    const rawClean = cleanDisplay.replace(/"/g, '')
 
-      const rawData = [
-        { name: '近三月', default: true, value: 100 },
-        { name: '近半年', default: false, value: 180 },
-        { name: '近一年', default: false, value: 365 },
-        { name: '近两年', default: false, value: 730 },
-        { name: '近三年', default: false, value: 1095 },
-        { name: '广东省', default: false, value: createGeoJsonString(1, '广东省') },
-        { name: '浙江省', default: false, value: createGeoJsonString(2, '浙江省') },
-        { name: '江苏省', default: false, value: createGeoJsonString(3, '江苏省') },
-        { name: '山东省', default: false, value: createGeoJsonString(4, '山东省') },
-        { name: '河南省', default: false, value: createGeoJsonString(5, '河南省') },
-        { name: '四川省', default: false, value: createGeoJsonString(6, '四川省') },
-        { name: '湖北省', default: false, value: createGeoJsonString(7, '湖北省') },
-        { name: '湖南省', default: false, value: createGeoJsonString(8, '湖南省') },
-        { name: '全部', default: false, value: -1 }
-      ]
-
-      // 清空并收集原始数据，同时生成截断后的展示数据
-      ORIGINAL_DATA.clear()
-      this.jsonData = this.cloneAndTruncate(rawData)
-      this.rawJson = JSON.stringify(rawData, null, 2)
-    },
-    toggleView() {
-      this.usePretty = !this.usePretty
-    },
-    toggleCollapse() {
-      this.deep = this.deep === 0 ? 10 : 0
-    },
-    copyModalContent() {
-      const contentToCopy = this.getFormattedContent()
-      navigator.clipboard.writeText(contentToCopy).then(() => {
-        this.$message.success('内容已复制到剪贴板')
-      }).catch(() => {
-        this.$message.error('复制失败')
-      })
-    },
-
-    getFormattedContent() {
-      // 如果是有效的 JSON 字符串，格式化后返回
-      try {
-        const parsed = JSON.parse(this.modalContent)
-        return JSON.stringify(parsed, null, 2)
-      } catch {
-        return this.modalContent
-      }
-    },
-
-    isJsonString(str) {
-      try {
-        JSON.parse(str)
-        return true
-      } catch {
-        return false
-      }
+    if (rawOriginal.includes(rawClean) || rawOriginal.startsWith(rawClean)) {
+      modalTitle.value = `完整内容 (${(original.length / 1024).toFixed(2)} KB)`
+      modalContent.value = original
+      modalSize.value = original.length
+      modalVisible.value = true
+      return
     }
   }
+
+  console.log('未匹配到:', cleanDisplay.slice(0, 30))
 }
+
+const generateCoords = (count, baseLng, baseLat) => {
+  return Array.from({ length: count }, () => [
+    baseLng + (Math.random() - 0.5) * 10,
+    baseLat + (Math.random() - 0.5) * 8
+  ])
+}
+
+const createGeoJsonString = (id, name) => JSON.stringify({
+  type: 'Feature',
+  properties: {
+    name,
+    label: {
+      coordinates: [113 + id, 23 + id * 0.1],
+      text: name,
+      fontSize: 14 + id
+    },
+    adcode: 440000 + id * 100,
+    parentAdcode: 440000
+  },
+  geometry: {
+    type: 'MultiPolygon',
+    coordinates: [
+      [generateCoords(8, 113 + id, 23 + id * 0.1)],
+      [generateCoords(6, 113 + id + 0.5, 23 + id * 0.1 - 0.3)],
+      [generateCoords(10, 113 + id - 0.3, 23 + id * 0.1 + 0.5)]
+    ]
+  }
+})
+
+const generateLargeJson = () => {
+  const rawData = [
+    { name: '近三月', default: true, value: 100 },
+    { name: '近半年', default: false, value: 180 },
+    { name: '近一年', default: false, value: 365 },
+    { name: '近两年', default: false, value: 730 },
+    { name: '近三年', default: false, value: 1095 },
+    { name: '广东省', default: false, value: createGeoJsonString(1, '广东省') },
+    { name: '浙江省', default: false, value: createGeoJsonString(2, '浙江省') },
+    { name: '江苏省', default: false, value: createGeoJsonString(3, '江苏省') },
+    { name: '山东省', default: false, value: createGeoJsonString(4, '山东省') },
+    { name: '河南省', default: false, value: createGeoJsonString(5, '河南省') },
+    { name: '四川省', default: false, value: createGeoJsonString(6, '四川省') },
+    { name: '湖北省', default: false, value: createGeoJsonString(7, '湖北省') },
+    { name: '湖南省', default: false, value: createGeoJsonString(8, '湖南省') },
+    { name: '全部', default: false, value: -1 }
+  ]
+
+  ORIGINAL_DATA.clear()
+  jsonData.value = cloneAndTruncate(rawData)
+  rawJson.value = JSON.stringify(rawData, null, 2)
+}
+
+const toggleView = () => {
+  usePretty.value = !usePretty.value
+}
+
+const toggleCollapse = () => {
+  deep.value = deep.value === 0 ? 10 : 0
+}
+
+const copyModalContent = () => {
+  const contentToCopy = getFormattedContent()
+  navigator.clipboard.writeText(contentToCopy).then(() => {
+    message.success('内容已复制到剪贴板')
+  }).catch(() => {
+    message.error('复制失败')
+  })
+}
+
+const getFormattedContent = () => {
+  try {
+    const parsed = JSON.parse(modalContent.value)
+    return JSON.stringify(parsed, null, 2)
+  } catch {
+    return modalContent.value
+  }
+}
+
+const isJsonString = (str) => {
+  try {
+    JSON.parse(str)
+    return true
+  } catch {
+    return false
+  }
+}
+
+onMounted(() => {
+  generateLargeJson()
+})
 </script>
 
 <template>
@@ -202,11 +189,10 @@ export default {
       </div>
     </div>
 
-    <div class="json-container">
-      <!-- 使用 vue-json-pretty 组件 -->
+    <div class="json-container" @click="handleContainerClick">
       <vue-json-pretty
-        ref="jsonViewer"
         v-if="usePretty"
+        ref="jsonViewerRef"
         :data="jsonData"
         :deep="deep"
         :show-line-number="showLineNumbers"
@@ -216,16 +202,13 @@ export default {
         path="root"
       />
 
-      <!-- 原始 JSON.stringify 方式（仅用于对比） -->
       <pre v-else class="raw-json">{{ rawJson }}</pre>
     </div>
 
-    <!-- 查看完整内容的弹窗 -->
     <a-modal
+      v-model:open="modalVisible"
       :title="modalTitle"
-      :visible="modalVisible"
       :width="900"
-      @cancel="modalVisible = false"
       :footer="null"
     >
       <div class="modal-content-wrapper">
@@ -336,7 +319,6 @@ h1 {
   overflow: auto;
 }
 
-/* 修复 vue-json-pretty 在深色背景下的文字颜色 */
 .json-container .vjs-tree {
   color: #ccc;
 }
@@ -424,7 +406,6 @@ h1 {
   margin: 0;
 }
 
-/* 确保 vue-json-pretty 中的字符串值可见 */
 .json-container .vjs-value-string {
   color: #e6db74 !important;
   cursor: pointer;
